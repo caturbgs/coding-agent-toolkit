@@ -1,0 +1,50 @@
+# pi-slate
+
+> A terminal UI extension for the Pi coding agent. Slate adds a session sidebar, image previews, themes, and tool cards without adding model-facing tools, prompts, or model calls.
+
+- Install: `pi install npm:pi-slate`
+- Compatibility: Pi 1.4.0 or later. GitHub callouts require Pi 1.5 or later. Image previews require a compatible terminal.
+- Scope: Slate can own the header, footer, editor, sidebar, tool cards, and transcript independently. A fresh install selects the editor, sidebar, and tool cards. Focused mode hides the sidebar at startup.
+
+## Features
+
+- **Settings:** Open `/slate` (alias `/slate settings`) for Layout, Surfaces, Theme, Shortcuts, and Help. Under Layout, use Message Spacing to choose Comfortable or Compact, toggle Sidebar, or set Sidebar styling to Compact for side-by-side speed and cache when space allows. Sidebar token details is hidden by default; enable it to show output tokens and cache writes in the Default sidebar when they fit. Session Name shows the short ID (default), the `/name` title, or neither. Surface changes require a reload. Outside the TUI, `/slate` prints diagnostics.
+- **Session sidebar:** Show context use, token speed, cache hits, and session resources such as MCP servers, skills, and prompts.
+- **Themes:** Open Theme in settings or run `/theme` to preview and select palettes, choose a logo, or change the effort border. Options include System default, Catppuccin Latte, Frappé, Macchiato, and Mocha, Tokyo Night, and Black Metal.
+- **Rich media:** Move the cursor onto an `[image-N]` token to preview the image. Open or copy it from the image shelf.
+- **Working indicator:** Choose an animation for active replies under Theme → Style → Working animation.
+- **Prompt and skill pickers:** Run `/prompts` to insert a prompt template or `/skills` to insert a skill command. Both require the editor surface.
+- **Claude Code-style tool cards:** Group tool calls in collapsible lists with duration and edit counts.
+- **Diffs:** Show syntax-highlighted results for `edit` and `write` with the tool-cards surface enabled.
+- **Subagents:** View pi-subagents conversations in the sidebar with the editor and sidebar surfaces enabled in fullscreen mode.
+- **Shortcuts:** Open Shortcuts in settings or run `/shortcuts` directly to assign keys to Slate actions.
+- **GitHub callouts:** Show styled alert blocks in assistant replies without changing stored or exported text.
+
+## npm downloads
+
+npm download counts for 2026-10-29 through 2026-11-27:
+
+- [pi-slate](https://api.npmjs.org/downloads/point/last-month/pi-slate): 3,852 downloads.
+- [Coding Agent Toolkit](https://gagansd.github.io/coding-agent-toolkit/badges/npm-downloads.svg): 11,354 combined downloads across the toolkit's npm packages, including pi-slate.
+
+## Performance: native Pi vs pi-slate
+
+The benchmark uses Pi 1.6.0 in fullscreen mode, a 3,000-entry session, and a 200×50 macOS pseudo-terminal on an Apple M2. Values are medians of three runs.
+
+| Metric | Native Pi | pi-slate |
+|---|---:|---:|
+| Frames painted for 800 wheel events | 307 | 305 |
+| p95 frame time | 5.1 ms | 7.4 ms |
+| Slowest frame | 9 ms | 14 ms |
+| CPU time while idle (5 s) | 0.00 s | 0.03 s |
+| CPU time while scrolling | 1.56 s | 2.30 s |
+| p95 frame time while scrolling down during a reply | 10.2 ms | 8.4 ms |
+
+Both builds show the full history in the idle scenario. In the separate streaming scenario, native Pi shows the full history and Slate uses its configured transcript window. Frame time measures Pi rendering, not terminal emulator drawing.
+
+## Links
+
+- [Slate README](https://github.com/GaganSD/coding-agent-toolkit/tree/main/pi-slate): Setup, screenshots, and commands.
+- [npm package](https://www.npmjs.com/package/pi-slate): Releases and installation.
+- [Slate benchmarks](https://github.com/GaganSD/coding-agent-toolkit/tree/main/benchmarks/pi-slate): Test methods and results.
+- [Coding Agent Toolkit](https://github.com/GaganSD/coding-agent-toolkit): Related Pi extensions.

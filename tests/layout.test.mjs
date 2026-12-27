@@ -1,0 +1,221 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  paintLogo,
+  compactDisplayText,
+  compactPath,
+  footerVisibility,
+  formatCompactTokenCount,
+  formatPercent,
+  formatFocusedContextResources,
+  formatFocusedContextTokens,
+  maxSidebarWidth,
+  modelLabel,
+  modelStatusLabel,
+  providerLabel,
+  parseSidebarPercent,
+  parseSidebarWidthArg,
+  parseMessageLength,
+  parseMessageLengthArg,
+  resolveMessageLength,
+  messageLengthMessage,
+  MESSAGE_LENGTH_DEFAULT,
+  percentFromColumns,
+  sidebarPercentFromColumns,
+  sidebarHandleColumn,
+  SIDEBAR_HIDDEN,
+  SIDEBAR_PERCENT_MEDIUM,
+  SIDEBAR_PERCENT_NARROW,
+  SIDEBAR_PERCENT_WIDE,
+  workspaceColumnWidth,
+} from "../extensions/pi-slate/layout.ts";
+import {
+  fitImageCells,
+  placeWorkspaceImage,
+  workspacePaneSlots,
+} from "../extensions/pi-slate/workspace-layout.ts";
+
+test("logo paint stays white in every theme", () => {
+  assert.equal(paintLogo("π"), "\x1b[38;2;255;255;255mπ\x1b[39m");
+  assert.equal(paintLogo("π", false), "\x1b[97mπ\x1b[39m");
+});
+
+test("footer progressively reveals optional metadata", () => {
+  assert.deepEqual(footerVisibility(40), {
+    showBranch: false,
+    showModel: false,
+    showThinking: false,
+    showTokens: false,
+  });
+  assert.deepEqual(footerVisibility(100), {
+    showBranch: true,
+    showModel: true,
+    showThinking: true,
+    showTokens: false,
+  });
+  assert.deepEqual(footerVisibility(110), {
+    showBranch: true,
+    showModel: true,
+    showThinking: true,
+    showTokens: true,
+  });
+});
+
+test("percent labels round and handle missing values", () => {
+  assert.equal(formatPercent(2.4), "2%");
+  assert.equal(formatPercent(null), "—%");
+});
+
+test("compact token counts handle missing values and rounding across units", () => {
+  for (const [input, expected] of [
+    [undefined, "—"], [null, "—"], [NaN, "—"], [Infinity, "—"], [-42, "0"],
+    [0, "0"], [845.4, "845"], [999.4, "999"], [999.5, "1k"],
+    [16_005, "16k"], [47_349, "47.3k"], [100_000, "100k"],
+    [999_499, "999k"], [999_500, "1M"], [1_000_000, "1M"], [2_550_000, "2.6M"],
+  ]) assert.equal(formatCompactTokenCount(input), expected, String(input));
+});
+
+test("focused context tokens use compact percent placement", () => {
+  assert.equal(formatFocusedContextTokens(2.4, 42.4, 250_000), "2%/250k tokens · ↑↓42");
+  assert.equal(formatFocusedContextTokens(2.4, 42.4, 1_000_000), "2%/1M tokens · ↑↓42");
+  assert.equal(formatFocusedContextTokens(null, null, null), "—%/— tokens · ↑↓—");
+});
+
+test("model label stays safe with missing data", () => {
+  assert.equal(modelLabel(undefined), "no model");
+});
+
+test("model labels are untouched without display config", () => {
+  assert.equal(modelLabel({ id: "us.moonshotai.kimi-k3", provider: "bedrock-runtime" }), "us.moonshotai.kimi-k3");
+  assert.equal(modelLabel({ id: "gpt-5.6", provider: "openai" }), "gpt-5.6");
+  assert.equal(modelStatusLabel({ id: "xai.grok-4.6", provider: "bedrock" }), "xai.grok-4.6");
+});
+
+test("model display config strips prefixes, aliases providers, and supports suffix style", () => {
+  const display = {
+    stripPrefixes: ["us.", "moonshotai.", "xai.", "amazon."],
+    providerAliases: { "bedrock-runtime": "bedrock", "bedrock-priority": "bedrock" },
+    providerSuffix: true,
+  };
+  assert.equal(modelLabel({ id: "us.moonshotai.kimi-k3", provider: "bedrock-runtime" }, display), "kimi-k3");
+  assert.equal(modelLabel({ id: "xai.grok-4.6", provider: "bedrock" }, display), "grok-4.6");
+  assert.equal(modelLabel({ id: "amazon.nova-pro-v1:0", provider: "bedrock" }, display), "nova-pro-v1:0");
+  assert.equal(modelStatusLabel({ id: "us.moonshotai.kimi-k3", provider: "bedrock-runtime" }, display), "kimi-k3 (bedrock)");
+  assert.equal(modelStatusLabel({ id: "xai.grok-4.6", provider: "bedrock-priority" }, display), "grok-4.6 (bedrock)");
+  assert.equal(providerLabel("bedrock-runtime", display), "bedrock");
+  assert.equal(providerLabel("openai", display), "openai");
+});
+
+test("model display config never strips an id down to nothing", () => {
+  assert.equal(modelLabel({ id: "us.", provider: "bedrock" }, { stripPrefixes: ["us."] }), "us.");
+  assert.equal(modelLabel({ id: "kimi-k3" }, { stripPrefixes: ["us."] }), "kimi-k3");
+});
+
+test("workspace column is 20% once the terminal is wide enough", () => {
+  assert.equal(workspaceColumnWidth(50), 0);
+  assert.equal(workspaceColumnWidth(100), 28);
+  assert.equal(workspaceColumnWidth(200), 40);
+  assert.equal(workspaceColumnWidth(203), 40);
+  assert.equal(workspaceColumnWidth(300), 40, "the default rail is capped on wide terminals");
+  assert.equal(sidebarPercentFromColumns(300, 60), 20, "a wide 20% drag stays explicit");
+  assert.equal(workspaceColumnWidth(300, sidebarPercentFromColumns(300, 60)), 60);
+  assert.equal(sidebarPercentFromColumns(200, 40), undefined, "an uncapped 20% drag stays default");
+  assert.equal(sidebarPercentFromColumns(220, 40), undefined, "a drag onto the capped default stays default");
+});
+
+test("a preferred sidebar width is clamped and hidden on narrow terminals", () => {
+  assert.equal(workspaceColumnWidth(59, 80), 0);
+  assert.equal(workspaceColumnWidth(100, 10), 28);
+  assert.equal(workspaceColumnWidth(100, 50), 50);
+  assert.equal(workspaceColumnWidth(60, 80), 28);
+  assert.equal(maxSidebarWidth(140), 108);
+  assert.equal(workspaceColumnWidth(140, 200), 108);
+  assert.equal(workspaceColumnWidth(200, SIDEBAR_HIDDEN), 0);
+  assert.equal(workspaceColumnWidth(200, SIDEBAR_PERCENT_NARROW), 28);
+  assert.equal(workspaceColumnWidth(200, SIDEBAR_PERCENT_MEDIUM), 60);
+  assert.equal(workspaceColumnWidth(200, SIDEBAR_PERCENT_WIDE), 80);
+  assert.equal(sidebarHandleColumn(140, 40), 100);
+  assert.equal(percentFromColumns(140, 28), 20);
+  assert.equal(sidebarPercentFromColumns(140, 28), undefined);
+  assert.equal(sidebarPercentFromColumns(140, 42), 30);
+  assert.equal(sidebarPercentFromColumns(200, 28), 0);
+  assert.equal(sidebarPercentFromColumns(200, 60), 30);
+  assert.equal(sidebarPercentFromColumns(200, 47), 24);
+  assert.equal(parseSidebarPercent(36.4), 36);
+  assert.equal(parseSidebarPercent(0), 0);
+  assert.equal(parseSidebarPercent(81), undefined);
+  assert.equal(parseSidebarPercent("40"), undefined);
+  assert.deepEqual(parseSidebarWidthArg("default"), { ok: true });
+  assert.deepEqual(parseSidebarWidthArg(" narrow "), { ok: true, percent: SIDEBAR_PERCENT_NARROW });
+  assert.deepEqual(parseSidebarWidthArg("medium"), { ok: true, percent: SIDEBAR_PERCENT_MEDIUM });
+  assert.deepEqual(parseSidebarWidthArg("wide"), { ok: true, percent: SIDEBAR_PERCENT_WIDE });
+  assert.deepEqual(parseSidebarWidthArg("30%"), { ok: true, percent: 30 });
+  assert.deepEqual(parseSidebarWidthArg("48"), { ok: true, percent: 48 });
+  assert.deepEqual(parseSidebarWidthArg("81"), { ok: false });
+  assert.deepEqual(parseSidebarWidthArg("1e3"), { ok: false });
+  assert.deepEqual(parseSidebarWidthArg("0x20"), { ok: false });
+  assert.deepEqual(parseSidebarWidthArg("nope"), { ok: false });
+});
+
+test("message-length parses counts and stays synced with the default", () => {
+  assert.equal(MESSAGE_LENGTH_DEFAULT, 100);
+  assert.equal(parseMessageLength(100), 100);
+  assert.equal(parseMessageLength(50.4), 50);
+  assert.equal(parseMessageLength(0), undefined);
+  assert.equal(parseMessageLength(2001), undefined);
+  assert.deepEqual(parseMessageLengthArg("default"), { ok: true });
+  assert.deepEqual(parseMessageLengthArg("all"), { ok: true, value: "all" });
+  assert.deepEqual(parseMessageLengthArg("unlimited"), { ok: true, value: "all" });
+  assert.deepEqual(parseMessageLengthArg("50"), { ok: true, value: 50 });
+  assert.deepEqual(parseMessageLengthArg("nope"), { ok: false });
+  assert.equal(resolveMessageLength(undefined), MESSAGE_LENGTH_DEFAULT);
+  assert.equal(resolveMessageLength("all"), Number.POSITIVE_INFINITY);
+  assert.equal(messageLengthMessage(undefined), "Message length reset to default");
+  assert.equal(messageLengthMessage("all"), "Message length set to all");
+  assert.equal(messageLengthMessage(50), "Message length set to 50");
+});
+
+
+test("focused context resources lead with ctx and use lowercase mcp", () => {
+  assert.equal(formatFocusedContextResources(null, false, 0), "ctx —%");
+  assert.equal(formatFocusedContextResources(10, false, 0), "ctx 10%");
+  assert.equal(formatFocusedContextResources(10, true, 0), "ctx ~10%");
+  assert.equal(formatFocusedContextResources(10, false, 1), "ctx 10% · 1 mcp");
+  assert.equal(formatFocusedContextResources(10, false, 2), "ctx 10% · 2 mcp");
+});
+
+test("workspace pane leaves one row of padding above the image", () => {
+  assert.equal(workspacePaneSlots(0), 0);
+  assert.equal(workspacePaneSlots(1), 1);
+  assert.equal(workspacePaneSlots(3), 2);
+  assert.equal(workspacePaneSlots(20), 19);
+});
+
+test("images contain-fit and never upscale", () => {
+  assert.deepEqual(fitImageCells(10, 10, 40, 20, 9, 18), { columns: 2, rows: 1 });
+  assert.deepEqual(fitImageCells(4000, 3000, 36, 20, 9, 18), { columns: 36, rows: 14 });
+  assert.deepEqual(fitImageCells(4000, 1000, 36, 20, 9, 18), { columns: 36, rows: 5 });
+  assert.deepEqual(fitImageCells(800, 600, 0, 20), { columns: 0, rows: 0 });
+});
+
+test("images sit one row below the preview heading", () => {
+  const placed = placeWorkspaceImage(8, 2, []);
+  assert.equal(placed.lines.length, 8);
+  assert.equal(placed.imageStart, 1);
+  assert.equal(placed.imageRows, 2);
+  assert.equal(placed.captionStart, 3);
+  assert.equal(placed.lines[0], "");
+});
+
+test("home paths use a tilde without rewriting lookalikes", () => {
+  assert.equal(compactPath("/Users/gagan/GitHub/pi", "/Users/gagan"), "~/GitHub/pi");
+  assert.equal(compactPath("/Users/gagandev/pi", "/Users/gagan"), "/Users/gagandev/pi");
+  assert.equal(
+    compactDisplayText("read /Users/gagan/GitHub/pi/src/a.ts", "/Users/gagan/GitHub/pi", "/Users/gagan"),
+    "read src/a.ts",
+  );
+  assert.equal(
+    compactDisplayText("read /Users/gagan/.pi/agent/foo.ts", "/tmp/proj", "/Users/gagan"),
+    "read ~/.pi/agent/foo.ts",
+  );
+});

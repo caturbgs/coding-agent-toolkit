@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { parseSurfaceConfig } from "../extensions/pi-slate/surfaces.ts";
+
+test("missing file selects the fresh three, with sidebar selected but focused", () => {
+  const parsed = parseSurfaceConfig(undefined);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.value.surfaces, ["editor", "sidebar", "tool-cards"]);
+  assert.equal(parsed.value.focused, true);
+});
+
+test("legacy settings migrate to the explicit six and preserve appearance facts", () => {
+  const old = { density: "compact", sidebarPercent: 40, showPid: true, messageLength: "all", focused: false, modelDisplay: { stripPrefixes: ["us."] } };
+  const parsed = parseSurfaceConfig(JSON.stringify(old));
+  assert.equal(parsed.ok, true);
+  assert.deepEqual([...parsed.value.surfaces].sort(), ["editor", "footer", "header", "sidebar", "tool-cards", "transcript"]);
+  assert.equal(parsed.value.composerMetadata, "standard");
+  for (const [key, value] of Object.entries(old)) assert.deepEqual(Reflect.get(parsed.value, key), value);
+  assert.equal(parsed.migrated, true);
+});
+
+test("legacy footer key is ignored", () => {
+  const parsed = parseSurfaceConfig(JSON.stringify({ surfaces: ["editor"], footer: "minimal" }));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.value.composerMetadata, "standard");
+});
+
+test("none and focused do not enable a disabled sidebar", () => {
+  for (const focused of [true, false]) {
+    const parsed = parseSurfaceConfig(JSON.stringify({ version: 1, surfaces: [], focused }));
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.value.surfaces, []);
+  }
+});
+
+test("invalid JSON, unknown surfaces and unsupported versions fail closed", () => {
+  for (const text of ["{", "null", "[]", '{"surfaces":["marketplace"]}', '{"surfaces":"full"}', '{"version":2}', '{"version":"1"}']) {
+    const parsed = parseSurfaceConfig(text);
+    assert.equal(parsed.ok, false, text);
+    assert.deepEqual(parsed.value.surfaces, []);
+    if (!parsed.ok) assert.match(parsed.error, /preserved/);
+  }
+});
